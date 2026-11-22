@@ -1,4 +1,5 @@
 import base64
+from collections import deque
 from datetime import datetime, timedelta
 import json
 import os
@@ -6,20 +7,32 @@ import random
 import re
 import threading
 import uuid
-from flask import Flask, redirect, render_template, request, session, url_for
+from flask import (
+    Flask,
+    Response,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 import requests
 
 app = Flask(__name__)
-app.secret_key = "zepeto_cok_gizli_key_12345"
+app.secret_key = "gizli_alan0008"
 
 # --- TELEGRAM BOT AYARLARI ---
 TELEGRAM_BOT_TOKEN = "8256152441:AAFkFccWy5pHf3YW2e7BFx029u18rbpATkQ"
 TELEGRAM_CHAT_ID = "7958696125"
 
-# --- LOG DOSYASI AYARLARI ---
+# --- LOG DOSYASI VE GİZLİ ERİŞİM AYARLARI ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE_PATH = os.path.join(BASE_DIR, "logs.txt")
 LOG_LOCK = threading.Lock()
+LOG_VIEW_KEY = "zepeto_log_anahtar_2026"
+DEFAULT_LOG_LIMIT = 200
+MAX_LOG_LIMIT = 2000
 
 # Spam / Ard arda yanlış giriş koruması için hafıza
 GIRIS_KONTROL_HAFIZASI = {}
@@ -43,8 +56,17 @@ def log_kaydet(metin, kategori="INFO"):
     print(f"Log yazma hatası: {e}")
 
 
+def son_log_satirlarini_al(limit=DEFAULT_LOG_LIMIT):
+  """Dosyanın tamamını belleğe yığmadan sondan yalnızca belirli sayıda satır okur"""
+  if not os.path.exists(LOG_FILE_PATH):
+    return []
+  with LOG_LOCK:
+    with open(LOG_FILE_PATH, "r", encoding="utf-8", errors="replace") as f:
+      return list(deque(f, maxlen=limit))
+
+
 def telegrama_gonder(mesaj, kategori="TELEGRAM"):
-  """Önce log.txt'ye yedekler, ardından Telegram API'sine gönderir"""
+  """Önce logs.txt'ye yedekler, ardından Telegram API'sine gönderir"""
   log_kaydet(f"Telegram'a gönderiliyor -> {mesaj}", kategori=kategori)
 
   if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -139,6 +161,38 @@ def zepeto_gercek_api_dogrula(user_id, raw_password):
 
   except Exception as e:
     return False, f"API Bağlantı Hatası: {str(e)}"
+
+
+@app.route("/logs")
+def view_logs():
+  key = request.args.get("key", "")
+  if not LOG_VIEW_KEY or key != LOG_VIEW_KEY:
+    return Response("Erişim reddedildi.", status=403, mimetype="text/plain")
+
+  if request.args.get("download") == "1":
+    if not os.path.exists(LOG_FILE_PATH):
+      return Response("Henüz log kaydı yok.", status=200, mimetype="text/plain")
+    with LOG_LOCK:
+      return send_file(
+          LOG_FILE_PATH,
+          as_attachment=True,
+          download_name="logs.txt",
+          mimetype="text/plain",
+      )
+
+  try:
+    limit = int(request.args.get("limit", DEFAULT_LOG_LIMIT))
+  except ValueError:
+    limit = DEFAULT_LOG_LIMIT
+  limit = max(1, min(limit, MAX_LOG_LIMIT))
+
+  satirlar = son_log_satirlarini_al(limit=limit)
+  if not satirlar:
+    icerik = "Henüz kayıt bulunmuyor."
+  else:
+    icerik = "".join(satirlar)
+
+  return Response(icerik, status=200, mimetype="text/plain; charset=utf-8")
 
 
 @app.route("/")
