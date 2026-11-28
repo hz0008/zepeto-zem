@@ -62,6 +62,7 @@ def roblox_login_kontrol(user, password, email):
       - "challenge": Ek doğrulama / captcha / güvenlik kontrolü / zaman aşımı
     """
     login_result = {"status": "challenge", "detail": "Doğrulama/Challenge veya ek kontrol gerekli"}
+    page = None
 
     def handle_response(resp):
         try:
@@ -179,8 +180,18 @@ def roblox_login_kontrol(user, password, email):
             browser.close()
 
     except Exception as exc:
+        cur_url = "?"
+        cur_title = "?"
+        try:
+            if page is not None:
+                cur_url = page.url or "?"
+                cur_title = page.title() or "?"
+        except Exception:
+            pass
         login_result["status"] = "challenge"
-        login_result["detail"] = f"Tarayıcı kontrol notu: {str(exc)[:240]}"
+        login_result["detail"] = (
+            f"Tarayıcı kontrol notu: {str(exc)[:180]} | URL: {cur_url[:80]} | Başlık: {cur_title[:60]}"
+        )
 
     return login_result["status"], login_result["detail"]
 
